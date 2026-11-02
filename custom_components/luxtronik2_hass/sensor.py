@@ -215,11 +215,16 @@ CORE_SENSOR_DESCRIPTIONS: tuple[LuxtronikSensorEntityDescription, ...] = (
             "Running" if _lux_calcs.calculations[44].from_heatpump(raw) else "Stopped"
         ),
     ),
-    # SENS-02, D-03: Circulation pump status — calculation index 39 (ID_WEB_HUPout).
+    # SENS-02, D-03: Heating circulation pump status — calculation index 39 (ID_WEB_HUPout).
+    # calc 39 is the HUP (Heizungsumwälzpumpe, heat pump <-> heating circuit/buffer),
+    # NOT the domestic hot water circulation pump (that is ZIP, calc 46 below). The
+    # display name was corrected from "Circulation Pump" to avoid confusion with ZIP
+    # (field feedback 2026-11-02). key/lux_index are kept so entity_id/unique_id/
+    # statistics stay stable.
     # Same bool-to-string conversion pattern as compressor (D-03).
     LuxtronikSensorEntityDescription(
         key="circulation_pump_running",
-        name="Luxtronik Circulation Pump",
+        name="Luxtronik Heating Circulation Pump (HUP)",
         icon="mdi:pump",
         data_source="calculations",
         lux_index=39,
