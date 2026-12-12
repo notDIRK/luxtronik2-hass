@@ -283,7 +283,7 @@ Falls du zuvor die alte `luxtronik2_modbus_proxy`‑HACS‑Integration (v1.1) ve
 
 ### Diagnosedaten (bitte an Issues anhängen)
 
-Ab v1.2.8 unterstützt die Integration die eingebaute Diagnose-Funktion von Home Assistant:
+Ab v1.2.9 unterstützt die Integration die eingebaute Diagnose-Funktion von Home Assistant:
 **Einstellungen → Geräte & Dienste → Luxtronik 2.0 → ⋮ → Diagnosedaten herunterladen.**
 
 Die JSON-Datei enthält:
@@ -295,8 +295,11 @@ Die JSON-Datei enthält:
   zeigt einen falschen Wert" bis zum genauen Feld der Steuerung zurückverfolgen
 - Firmware-Version der Steuerung und Status der letzten Abfrage
 
-Die IP-Adresse der Steuerung wird unkenntlich gemacht; Passwörter speichert die
-Integration nicht. Die Datei entsteht nur auf deinen Klick und wird nur geteilt,
+**Automatisch geschwärzt:** der eingetragene Host, die Netzwerkeinstellungen der
+Steuerung (IP-Adresse, Subnetzmaske, Broadcast, Gateway, Server-Adresse der
+Fernwartung), Webserver- und Timer-Passwort sowie die Seriennummer — als Rohwert
+und als Entitäts-Zustand. Bitte **v1.2.9 oder neuer** verwenden: v1.2.8 hat diese
+Felder noch nicht geschwärzt. Die Datei entsteht nur auf deinen Klick und wird nur geteilt,
 wenn du sie selbst an dein GitHub-Issue anhängst.
 
 Bei fehlenden Sensoren (z. B. elektrische Leistungsaufnahme): Datei **bei laufendem

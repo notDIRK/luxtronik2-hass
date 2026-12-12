@@ -148,3 +148,82 @@ def test_firmware_chars_not_listed_as_unknown():
     out = _build(calculation_names={81: "ID_WEB_SoftStand", 82: "Unknown_Calculation_82"})
     assert not any(81 <= int(k) <= 90 for k in out["unknown_calculations"])
     assert "268" in out["unknown_calculations"]
+
+
+# ---------------------------------------------------------------------------
+# Redaction of sensitive controller fields (finding on real MSW 14, 2026-12-12):
+# IP/gateway/server address and the web-server password were in the dump.
+# ---------------------------------------------------------------------------
+
+_IP = 3232261306            # 192.168.100.186 unsigned
+_IP_SIGNED = _IP - 2**32    # same IP as signed int32 (parameter encoding)
+_SERVER_IP_SIGNED = -723538343
+_PW_DIGITS = [7, 3, 9, 1, 5, 8]  # fake password, digit per parameter 755..760
+
+
+def _sensitive_data():
+    calcs = {91: _IP, 92: 4294967040, 93: 3232261375, 94: 3232261320, 17: 462}
+    params = {2: 470, 750: _IP_SIGNED, 751: -256, 753: -1062705976,
+              861: _SERVER_IP_SIGNED, 106: 4711, 874: 12345, 875: 0xBEEF, 876: 77}
+    params.update({755 + i: d + 100 for i, d in enumerate(_PW_DIGITS)})
+    return {"calculations": calcs, "parameters": params}
+
+
+def _assert_no_leak(out):
+    s = json.dumps(out)
+    for needle in (_IP, _IP_SIGNED, _SERVER_IP_SIGNED, 3232261320, -1062705976,
+                   4711, 12345, 0xBEEF, "192.168.100.186"):
+        assert str(needle) not in s, needle
+    for i, d in enumerate(_PW_DIGITS):
+        assert out["parameters"][str(755 + i)]["raw"] == diag.REDACTED
+
+
+@pytest.mark.parametrize("names", ["none", "library"])
+def test_sensitive_fields_redacted(names):
+    if names == "library":
+        pytest.importorskip("luxtronik")
+        calc_names, param_names, _ = diag._library_names()
+    else:  # fallback: fixed index sets must suffice without any names
+        calc_names, param_names = {}, {}
+    out = _build(data=_sensitive_data(), calculation_names=calc_names,
+                 parameter_names=param_names)
+    _assert_no_leak(out)
+    assert out["calculations"]["91"]["raw"] == diag.REDACTED
+    assert out["parameters"]["861"]["raw"] == diag.REDACTED
+    assert "91" not in out["unknown_calculations"]
+    # non-sensitive values stay
+    assert out["parameters"]["2"]["raw"] == 470
+    assert out["calculations"]["17"]["raw"] == 462
+
+
+def test_sensitive_name_pattern_catches_renamed_fields():
+    names = {900: "ID_WebserverPasswort_7_akt", 901: "ID_AdresseIPServ_neu",
+             902: "ID_Einst_BWS_akt"}
+    got = diag.sensitive_indices(names, frozenset())
+    assert got == {900, 901}
+
+
+def test_entity_rows_for_sensitive_fields_redacted():
+    data = _sensitive_data()
+    redact = {"calculations": diag.sensitive_indices({}, diag.SENSITIVE_CALCULATIONS),
+              "parameters": diag.sensitive_indices({}, diag.SENSITIVE_PARAMETERS)}
+    rows = diag.build_entity_rows(
+        [{"entity_id": "sensor.ip", "unique_id": "E1_calculations_91",
+          "state": "192.168.100.186"},
+         {"entity_id": "sensor.pw1", "unique_id": "E1_parameters_755", "state": "107"},
+         {"entity_id": "number.ww", "unique_id": "E1_number_hot_water_setpoint",
+          "state": "47.0"}],
+        data, "E1", _KEY_MAP, redact,
+    )
+    by_id = {r["entity_id"]: r for r in rows}
+    assert by_id["sensor.ip"]["state"] == diag.REDACTED
+    assert by_id["sensor.ip"]["raw"] == diag.REDACTED
+    assert by_id["sensor.pw1"]["state"] == diag.REDACTED
+    assert by_id["number.ww"]["raw"] == 470
+    out = _build(data=data, entities=rows, calculation_names={}, parameter_names={})
+    _assert_no_leak(out)
+
+
+def test_firmware_from_coordinator_preferred():
+    out = _build(firmware="V3.85.3", data={"calculations": {17: 1}, "parameters": {}})
+    assert out["controller"]["firmware"] == "V3.85.3"

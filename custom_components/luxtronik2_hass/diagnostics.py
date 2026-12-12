@@ -8,7 +8,10 @@ library does not know by name (``Unknown_Calculation_N``). Users attach this
 file to a GitHub issue so new sensors (e.g. electrical power input on newer
 firmware) and model-specific mappings can be identified from real data.
 
-The host address is redacted; no credentials are stored by this integration.
+Redacted: the configured host, and every controller value that holds network
+addresses, the web-server/timer password or the serial number (see
+``SENSITIVE_*``). Users are asked to attach this file to *public* issues, so
+anything identifying or secret must never leave unredacted.
 
 The pure helper ``build_diagnostics`` has no Home Assistant imports so it can
 be unit-tested without HA installed (same constraint as the other tests).
@@ -16,6 +19,7 @@ be unit-tested without HA installed (same constraint as the other tests).
 
 from __future__ import annotations
 
+import re
 from typing import TYPE_CHECKING, Any, Mapping
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -24,6 +28,32 @@ if TYPE_CHECKING:  # pragma: no cover
 
 REDACTED = "**REDACTED**"
 _REDACT_KEYS = {"host"}
+
+# Controller fields that must never appear in a diagnostics file. Matched by
+# library name (robust across library versions) AND by fixed index (fallback if
+# names are missing/unknown). Found on a real MSW 14 (V3.x) on 2026-12-12:
+# calc 91-94 IP/mask/broadcast/gateway, param 750-753 same, 755-760 web-server
+# password digit by digit, 861 remote-service server IP (public address).
+SENSITIVE_NAME_RE = re.compile(
+    r"passw|password|adresseip|ipserv|subnetmask|broadcast|stdgateway|"
+    r"ip_pb_slave|seriennummer|fernwartung",
+    re.IGNORECASE,
+)
+SENSITIVE_CALCULATIONS = frozenset({91, 92, 93, 94})
+SENSITIVE_PARAMETERS = frozenset(
+    {106, 750, 751, 752, 753, *range(755, 761), *range(766, 772), 860, 861,
+     865, 866, 874, 875, 876}
+)
+
+
+def sensitive_indices(
+    names: Mapping[int, str], fixed: frozenset[int]
+) -> set[int]:
+    """Indices to redact: fixed set plus any whose library name looks sensitive."""
+    out = set(fixed)
+    out.update(idx for idx, name in names.items() if SENSITIVE_NAME_RE.search(str(name)))
+    return out
+
 
 # Calculations 81..90 hold the firmware version as one ASCII char per index.
 _FIRMWARE_RANGE = range(81, 91)
@@ -49,10 +79,13 @@ def decode_firmware(calculations: Mapping[int, int]) -> str | None:
 
 
 def _table(
-    raw_values: Mapping[int, int], names: Mapping[int, str]
+    raw_values: Mapping[int, int], names: Mapping[int, str], redact: set[int]
 ) -> dict[str, dict[str, Any]]:
     return {
-        str(idx): {"name": names.get(idx, f"Unknown_{idx}"), "raw": raw_values[idx]}
+        str(idx): {
+            "name": names.get(idx, f"Unknown_{idx}"),
+            "raw": REDACTED if idx in redact else raw_values[idx],
+        }
         for idx in sorted(raw_values)
     }
 
@@ -87,15 +120,23 @@ def build_entity_rows(
     data: Mapping[str, Mapping[int, int]] | None,
     entry_id: str,
     key_map: Mapping[str, tuple[str, int]],
+    redact: Mapping[str, set[int]] | None = None,
 ) -> list[dict[str, Any]]:
-    """Attach data source, index and raw controller value to each entity."""
+    """Attach data source, index and raw controller value to each entity.
+
+    Entities backed by a sensitive controller field get state and raw redacted.
+    """
     data = data or {}
+    redact = redact or {}
     rows = []
     for ent in entities:
         source, idx = resolve_source(ent.get("unique_id"), entry_id, key_map)
         raw = (data.get(source) or {}).get(idx) if source else None
         row = {k: v for k, v in ent.items() if k != "unique_id"}
         row.update({"source": source, "lux_index": idx, "raw": raw})
+        if source and idx in redact.get(source, set()):
+            row["state"] = REDACTED
+            row["raw"] = REDACTED
         rows.append(row)
     return sorted(rows, key=lambda r: r.get("entity_id") or "")
 
@@ -112,16 +153,20 @@ def build_diagnostics(
     last_update_success: bool | None,
     last_successful_update: str | None,
     entities: list[dict[str, Any]] | None = None,
+    firmware: str | None = None,
 ) -> dict[str, Any]:
     """Assemble the diagnostics payload from raw coordinator data."""
     data = data or {}
     calcs = dict(data.get("calculations") or {})
     params = dict(data.get("parameters") or {})
+    redact_calcs = sensitive_indices(calculation_names, SENSITIVE_CALCULATIONS)
+    redact_params = sensitive_indices(parameter_names, SENSITIVE_PARAMETERS)
 
     unknown_calcs = {
         str(idx): calcs[idx]
         for idx in sorted(calcs)
         if idx not in _FIRMWARE_RANGE  # firmware chars, decoded above
+        and idx not in redact_calcs
         and (
             idx not in calculation_names
             or str(calculation_names[idx]).startswith("Unknown")
@@ -136,7 +181,7 @@ def build_diagnostics(
             "options": _redact(entry_options),
         },
         "controller": {
-            "firmware": decode_firmware(calcs),
+            "firmware": firmware or decode_firmware(calcs),
             "calculation_count": len(calcs),
             "parameter_count": len(params),
             "highest_calculation_index": max(calcs) if calcs else None,
@@ -151,8 +196,8 @@ def build_diagnostics(
         # What Home Assistant shows per entity, next to the raw controller
         # value behind it — answers "which value does this card display?".
         "entities": entities or [],
-        "calculations": _table(calcs, calculation_names),
-        "parameters": _table(params, parameter_names),
+        "calculations": _table(calcs, calculation_names, redact_calcs),
+        "parameters": _table(params, parameter_names, redact_params),
     }
 
 
@@ -192,8 +237,16 @@ async def async_get_config_entry_diagnostics(
         _library_names
     )
     integration = await async_get_integration(hass, DOMAIN)
+    redact = {
+        "calculations": sensitive_indices(calc_names, SENSITIVE_CALCULATIONS),
+        "parameters": sensitive_indices(param_names, SENSITIVE_PARAMETERS),
+    }
     entities = build_entity_rows(
-        _collect_entities(hass, entry), coordinator.data, entry.entry_id, _key_map()
+        _collect_entities(hass, entry),
+        coordinator.data,
+        entry.entry_id,
+        _key_map(),
+        redact,
     )
     last_ok = getattr(coordinator, "last_successful_update", None)
 
@@ -208,6 +261,7 @@ async def async_get_config_entry_diagnostics(
         last_update_success=coordinator.last_update_success,
         last_successful_update=last_ok.isoformat() if last_ok else None,
         entities=entities,
+        firmware=getattr(coordinator, "firmware", None),
     )
 
 

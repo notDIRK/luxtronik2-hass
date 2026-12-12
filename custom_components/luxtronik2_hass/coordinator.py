@@ -127,6 +127,9 @@ class LuxtronikCoordinator(DataUpdateCoordinator[dict]):
         # diagnostic sensor ("Letzte erfolgreiche Abfrage") so a stalled poll is
         # observable even before entities flip to unavailable.
         self.last_successful_update: datetime | None = None
+        # Firmware string (e.g. "V3.89.1") from calc 81. Not part of ``data``:
+        # it is a string, and calcs 81-90 are not integer values.
+        self.firmware: str | None = None
 
         super().__init__(
             hass,
@@ -233,6 +236,15 @@ class LuxtronikCoordinator(DataUpdateCoordinator[dict]):
                         calculations[idx] = int(raw)
                 except (TypeError, ValueError, AttributeError):
                     pass
+
+        # Calc 81 (ID_WEB_SoftStand) is a string spanning calcs 81-90; its
+        # to_heatpump() is not an int, so it is skipped above. Keep it separately
+        # for diagnostics.
+        try:
+            fw = lux.calculations.calculations.get(81)
+            self.firmware = str(fw.value).strip() if fw is not None and fw.value else None
+        except (AttributeError, TypeError, ValueError):
+            pass
 
         _LOGGER.debug(
             "Luxtronik read complete: %d parameters, %d calculations",

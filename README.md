@@ -286,7 +286,7 @@ If you previously used the old `luxtronik2_modbus_proxy` HACS integration (v1.1)
 
 ### Diagnostics file (please attach to issues)
 
-Since v1.2.8 the integration supports Home Assistant's built-in diagnostics:
+Since v1.2.9 the integration supports Home Assistant's built-in diagnostics:
 **Settings → Devices & Services → Luxtronik 2.0 → ⋮ → Download diagnostics.**
 
 The JSON file contains:
@@ -298,7 +298,10 @@ The JSON file contains:
   the wrong value" can be traced to the exact controller field
 - controller firmware version and the status of the last poll
 
-The controller's IP address is redacted; the integration stores no passwords.
+**Redacted automatically:** the configured host, the controller's network settings
+(IP address, subnet mask, broadcast, gateway, remote-service server address), the
+web-server and timer passwords, and the serial number — as raw values and as entity
+states. Please use **v1.2.9 or newer**: v1.2.8 did not yet redact these fields.
 The file is only created on your request and only shared if you attach it
 yourself to your GitHub issue.
 
