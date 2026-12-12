@@ -227,3 +227,40 @@ def test_entity_rows_for_sensitive_fields_redacted():
 def test_firmware_from_coordinator_preferred():
     out = _build(firmware="V3.85.3", data={"calculations": {17: 1}, "parameters": {}})
     assert out["controller"]["firmware"] == "V3.85.3"
+
+
+# D-b1c: unnamed fields with IP-looking values (issue #3: param 1127 = 192.168.69.1)
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        (-1062714111, True),        # 192.168.69.1 signed (real, issue #3)
+        (3232253185, True),         # same, unsigned
+        (167772161, True),          # 10.0.0.1
+        (2886729729, True),         # 172.16.0.1
+        (2887778305, False),        # 172.32.0.1 — not private
+        (2147483647, False),        # 0x7FFFFFFF filler (real calc 272)
+        (95546, False), (0, False), (-1, False), (750, False), (True, False),
+        ("192.168.1.1", False),
+    ],
+)
+def test_private_ipv4_detection(raw, expected):
+    assert diag._is_private_ipv4(raw) is expected
+
+
+def test_unknown_ip_like_values_redacted_named_ones_kept():
+    data = {"calculations": {17: 466, 300: 3232253185},
+            "parameters": {2: 470, 1127: -1062714111, 1131: 90, 500: 167772161}}
+    out = _build(data=data,
+                 calculation_names={17: "ID_WEB_Temperatur_TBW"},
+                 parameter_names={2: "ID_Einst_BWS_akt", 500: "ID_Some_Named_Counter",
+                                  1127: "Unknown_Parameter_1127"})
+    s = json.dumps(out)
+    assert "-1062714111" not in s and "3232253185" not in s
+    assert out["parameters"]["1127"]["raw"] == diag.REDACTED
+    assert out["calculations"]["300"]["raw"] == diag.REDACTED
+    assert "300" not in out["unknown_calculations"]
+    assert out["parameters"]["1131"]["raw"] == 90
+    # a *named* field is not touched by the heuristic
+    assert out["parameters"]["500"]["raw"] == 167772161

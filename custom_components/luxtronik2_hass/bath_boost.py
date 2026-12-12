@@ -33,7 +33,6 @@ from .const import (
     HOT_WATER_MODE_AUTOMATIC,
     HOT_WATER_MODE_PARTY,
     PARAM_HOT_WATER_MODE,
-    PARAM_HOT_WATER_SETPOINT,
 )
 from .coordinator import LuxtronikCoordinator
 
@@ -173,6 +172,15 @@ class BathBoostManager:
             _LOGGER.debug("Bath boost already active — ignoring duplicate activation")
             return
 
+        setpoint_param = self.coordinator.hot_water_setpoint_param
+        if setpoint_param is None:
+            # Issue #3: unknown firmware mapping — never guess the parameter.
+            _LOGGER.warning(
+                "Bath boost not started: hot water setpoint parameter could "
+                "not be determined for this controller firmware"
+            )
+            return
+
         current = self.current_temp
         _LOGGER.info(
             "Bath boost ACTIVATING — target %.1f°C (current: %s°C)",
@@ -190,7 +198,7 @@ class BathBoostManager:
         await self.coordinator.async_write_parameters(
             {
                 PARAM_HOT_WATER_MODE: HOT_WATER_MODE_PARTY,
-                PARAM_HOT_WATER_SETPOINT: int(self.target_temp * 10),
+                setpoint_param: int(self.target_temp * 10),
             }
         )
 
@@ -208,12 +216,16 @@ class BathBoostManager:
         self._last_temp_time = None
         self._observed_heat_rate = None
 
-        await self.coordinator.async_write_parameters(
-            {
-                PARAM_HOT_WATER_MODE: HOT_WATER_MODE_AUTOMATIC,
-                PARAM_HOT_WATER_SETPOINT: int(self.normal_temp * 10),
-            }
-        )
+        writes = {PARAM_HOT_WATER_MODE: HOT_WATER_MODE_AUTOMATIC}
+        setpoint_param = self.coordinator.hot_water_setpoint_param
+        if setpoint_param is not None:
+            writes[setpoint_param] = int(self.normal_temp * 10)
+        else:
+            _LOGGER.warning(
+                "Bath boost: hot water setpoint parameter unknown — only "
+                "restoring Automatic mode, setpoint left unchanged"
+            )
+        await self.coordinator.async_write_parameters(writes)
 
     async def async_evaluate(self) -> None:
         """Evaluate bath boost state on coordinator data update.
@@ -273,9 +285,11 @@ class BathBoostManager:
         failure is logged and must not break integration setup.
         """
         params = (self.coordinator.data or {}).get("parameters", {})
+        setpoint_param = self.coordinator.hot_water_setpoint_param
         if (
-            params.get(PARAM_HOT_WATER_MODE) != HOT_WATER_MODE_PARTY
-            or params.get(PARAM_HOT_WATER_SETPOINT) != int(self.target_temp * 10)
+            setpoint_param is None
+            or params.get(PARAM_HOT_WATER_MODE) != HOT_WATER_MODE_PARTY
+            or params.get(setpoint_param) != int(self.target_temp * 10)
         ):
             return
 

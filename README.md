@@ -275,6 +275,17 @@ Any heat pump with a Luxtronik 2.0 controller, including models from:
 
 If your unit predates Luxtronik 2.1 and has no firmware upgrade path, this integration is for you.
 
+### Hot water setpoint and firmware
+
+Depending on the controller firmware, the hot water setpoint lives in parameter 2
+(`ID_Einst_BWS_akt`, e.g. older Alpha Innotec firmware) or parameter 105
+(`ID_Soll_BWS_akt`, e.g. Novelan V3.92.x). Since v1.2.10 the integration detects this
+automatically by comparing both with the setpoint the controller reports as active
+(calculation 18). The *Hot Water Setpoint* entity, Solar Boost and Bath Boost all use
+the detected parameter. If the controller's values don't allow a clear decision, the
+integration **does not write** the setpoint and logs a warning. Please open an issue
+with a [diagnostics file](#diagnostics-file-please-attach-to-issues) in that case.
+
 ## Migration from v1.1
 
 If you previously used the old `luxtronik2_modbus_proxy` HACS integration (v1.1), see **[MIGRATION.md](MIGRATION.md)** for the step-by-step upgrade path. Your user-visible entity IDs stay stable across the upgrade because they derive from the device-name slug, not the integration domain.
@@ -301,7 +312,8 @@ The JSON file contains:
 **Redacted automatically:** the configured host, the controller's network settings
 (IP address, subnet mask, broadcast, gateway, remote-service server address), the
 web-server and timer passwords, and the serial number — as raw values and as entity
-states. Please use **v1.2.9 or newer**: v1.2.8 did not yet redact these fields.
+states. Fields the library cannot name are redacted too if their value looks like a
+private IP address. Please use **v1.2.9 or newer**: v1.2.8 did not yet redact these fields.
 The file is only created on your request and only shared if you attach it
 yourself to your GitHub issue.
 

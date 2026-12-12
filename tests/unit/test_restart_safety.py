@@ -65,9 +65,16 @@ def _hass(grid_power: str | None = None) -> MagicMock:
     return hass
 
 
-def _coordinator(params: dict[int, int]) -> MagicMock:
-    """Return a mocked coordinator holding the given controller parameters."""
+def _coordinator(
+    params: dict[int, int], setpoint_param: int | None = PARAM_HOT_WATER_SETPOINT
+) -> MagicMock:
+    """Return a mocked coordinator holding the given controller parameters.
+
+    ``setpoint_param`` mirrors coordinator.hot_water_setpoint_param (issue #3):
+    2 on older firmware, 105 on e.g. Novelan V3.92.3, None if undeterminable.
+    """
     coordinator = MagicMock()
+    coordinator.hot_water_setpoint_param = setpoint_param
     coordinator.data = {"parameters": dict(params), "calculations": {17: 480}}
     coordinator.async_write_parameter = AsyncMock()
     coordinator.async_write_parameters = AsyncMock()
@@ -288,6 +295,80 @@ async def test_bath_boost_reset_failure_does_not_break_setup():
     await manager.async_start()  # must not raise
 
     coordinator.async_add_listener.assert_called_once()
+
+
+# ---------------------------------------------------------------------------
+# Issue #3: firmware-dependent setpoint parameter (2 vs 105)
+# ---------------------------------------------------------------------------
+
+P105 = 105
+
+
+async def test_stale_solar_boost_reset_uses_parameter_105_on_new_firmware():
+    coordinator = _coordinator({P105: 650, PARAM_HOT_WATER_SETPOINT: 750}, P105)
+    with _at(22):
+        manager = await _start_smart_energy(
+            _hass("400"), coordinator, _entry(**SOLAR_CONFIG)
+        )
+    coordinator.async_write_parameter.assert_awaited_once_with(P105, 555)
+    assert manager.boost_active is False
+
+
+async def test_solar_boost_activation_writes_parameter_105_on_new_firmware():
+    coordinator = _coordinator({P105: 555, PARAM_HOT_WATER_SETPOINT: 750}, P105)
+    with _at(13):
+        manager = await _start_smart_energy(
+            _hass("400"), coordinator, _entry(**SOLAR_CONFIG)
+        )
+        await manager._activate_boost()
+    coordinator.async_write_parameter.assert_awaited_once_with(P105, 650)
+    assert manager.boost_active is True
+
+
+async def test_solar_boost_never_writes_when_parameter_unknown():
+    coordinator = _coordinator({PARAM_HOT_WATER_SETPOINT: 650}, None)
+    with _at(13):
+        manager = await _start_smart_energy(
+            _hass("-2500"), coordinator, _entry(**SOLAR_CONFIG)
+        )
+        await manager._activate_boost()
+        await manager._set_hot_water_temp(60.0)
+    coordinator.async_write_parameter.assert_not_awaited()
+    assert manager.boost_active is False
+
+
+async def test_bath_boost_uses_parameter_105_on_new_firmware():
+    coordinator = _coordinator(
+        {PARAM_HOT_WATER_MODE: HOT_WATER_MODE_PARTY, P105: 650,
+         PARAM_HOT_WATER_SETPOINT: 750},
+        P105,
+    )
+    manager = BathBoostManager(MagicMock(), coordinator, _entry(**BATH_CONFIG))
+    await manager.async_start()
+    coordinator.async_write_parameters.assert_awaited_once_with(
+        {PARAM_HOT_WATER_MODE: HOT_WATER_MODE_AUTOMATIC, P105: 555}
+    )
+    coordinator.async_write_parameters.reset_mock()
+    await manager.async_activate()
+    coordinator.async_write_parameters.assert_awaited_once_with(
+        {PARAM_HOT_WATER_MODE: HOT_WATER_MODE_PARTY, P105: 650}
+    )
+
+
+async def test_bath_boost_never_writes_setpoint_when_parameter_unknown():
+    coordinator = _coordinator(
+        {PARAM_HOT_WATER_MODE: HOT_WATER_MODE_PARTY, PARAM_HOT_WATER_SETPOINT: 650},
+        None,
+    )
+    manager = BathBoostManager(MagicMock(), coordinator, _entry(**BATH_CONFIG))
+    await manager.async_start()          # stale check skipped
+    await manager.async_activate()       # refused
+    coordinator.async_write_parameters.assert_not_awaited()
+    assert manager.boost_active is False
+    await manager.async_deactivate()     # only the mode is restored
+    coordinator.async_write_parameters.assert_awaited_once_with(
+        {PARAM_HOT_WATER_MODE: HOT_WATER_MODE_AUTOMATIC}
+    )
 
 
 # ---------------------------------------------------------------------------

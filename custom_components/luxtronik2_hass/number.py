@@ -29,12 +29,14 @@ from homeassistant.components.number import (
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EntityCategory, UnitOfTemperature
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN, MANUFACTURER, MODEL
 from .coordinator import LuxtronikCoordinator
+from .hot_water import active_setpoint_raw
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -56,6 +58,10 @@ class LuxtronikNumberEntityDescription(NumberEntityDescription):
 
     lux_index: int = 0
     raw_multiplier: int = 10
+    # Issue #3: the real parameter is firmware-dependent (2 or 105) and is
+    # taken from coordinator.hot_water_setpoint_param; lux_index stays 2 only
+    # for the stable unique_id.
+    firmware_dependent_hot_water: bool = False
 
 
 # ---------------------------------------------------------------------------
@@ -63,10 +69,10 @@ class LuxtronikNumberEntityDescription(NumberEntityDescription):
 # ---------------------------------------------------------------------------
 
 NUMBER_DESCRIPTIONS: tuple[LuxtronikNumberEntityDescription, ...] = (
-    # CTRL-03, D-14: Hot water setpoint — parameter 2 (ID_Einst_BWS_akt)
-    # This is the *setting* parameter that the controller actually uses.
-    # Parameter 105 (ID_Soll_BWS_akt) is the *computed* current setpoint —
-    # writing to it has no lasting effect because the controller overwrites it.
+    # CTRL-03, D-14: Hot water setpoint. Firmware-dependent (issue #3, see
+    # hot_water.py): parameter 2 (ID_Einst_BWS_akt) on older firmware, where
+    # writes to 105 are reverted; parameter 105 (ID_Soll_BWS_akt) on e.g.
+    # Novelan V3.92.3. Resolved at runtime via calculation 18.
     # Range 30.0-65.0 C, step 0.5 (Celsius type: raw = display * 10)
     LuxtronikNumberEntityDescription(
         key="hot_water_setpoint",
@@ -80,6 +86,7 @@ NUMBER_DESCRIPTIONS: tuple[LuxtronikNumberEntityDescription, ...] = (
         entity_category=EntityCategory.CONFIG,
         lux_index=2,
         raw_multiplier=10,
+        firmware_dependent_hot_water=True,
     ),
     # CTRL-03, D-15: Heating curve offset — parameter 1 (ID_Einst_WK_akt)
     # Range -5.0 to 5.0 C (ASSUMED — typical Luxtronik 2.0 heating curve offset limits, A1)
@@ -152,7 +159,15 @@ class LuxtronikNumberEntity(CoordinatorEntity[LuxtronikCoordinator], NumberEntit
         and divides by raw_multiplier (10) to get the display value. (D-16)
         """
         desc = self.entity_description
-        raw = self.coordinator.data.get("parameters", {}).get(desc.lux_index)
+        if desc.firmware_dependent_hot_water:
+            data = self.coordinator.data or {}
+            raw = active_setpoint_raw(
+                data.get("parameters", {}),
+                data.get("calculations", {}),
+                self.coordinator.hot_water_setpoint_param,
+            )
+        else:
+            raw = self.coordinator.data.get("parameters", {}).get(desc.lux_index)
         if raw is None:
             return None
         return raw / desc.raw_multiplier
@@ -168,7 +183,16 @@ class LuxtronikNumberEntity(CoordinatorEntity[LuxtronikCoordinator], NumberEntit
         """
         desc = self.entity_description
         raw = int(value * desc.raw_multiplier)
-        await self.coordinator.async_write_parameter(desc.lux_index, raw)
+        index = desc.lux_index
+        if desc.firmware_dependent_hot_water:
+            index = self.coordinator.hot_water_setpoint_param
+            if index is None:
+                raise HomeAssistantError(
+                    "Hot water setpoint parameter could not be determined for "
+                    "this controller firmware; not writing. Please report it at "
+                    "https://github.com/notDIRK/luxtronik2-hass/issues"
+                )
+        await self.coordinator.async_write_parameter(index, raw)
 
 
 # ---------------------------------------------------------------------------

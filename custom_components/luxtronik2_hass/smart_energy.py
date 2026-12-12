@@ -50,7 +50,6 @@ from .const import (
     HOT_WATER_MODE_PARTY,
     PARAM_HEATING_MODE,
     PARAM_HOT_WATER_MODE,
-    PARAM_HOT_WATER_SETPOINT,
     SOLAR_DEBOUNCE_SECONDS,
 )
 from .coordinator import LuxtronikCoordinator
@@ -89,6 +88,7 @@ class SmartEnergyManager:
 
         # Solar boost state
         self._boost_active = False
+        self._hw_param_warned = False
         self._boost_activated_at: datetime | None = None
         self._debounce_start: datetime | None = None
 
@@ -214,12 +214,14 @@ class SmartEnergyManager:
         is still there.
         """
         params = (self.coordinator.data or {}).get("parameters", {})
+        setpoint_param = self.coordinator.hot_water_setpoint_param
 
         boost_raw = int(self.solar_boost_temp * 10)
         if (
             self.solar_boost_enabled
+            and setpoint_param is not None
             and boost_raw != int(self.solar_normal_temp * 10)
-            and params.get(PARAM_HOT_WATER_SETPOINT) == boost_raw
+            and params.get(setpoint_param) == boost_raw
             # Party mode means Bath Boost owns the setpoint (it cleans up itself)
             and params.get(PARAM_HOT_WATER_MODE) != HOT_WATER_MODE_PARTY
         ):
@@ -365,6 +367,15 @@ class SmartEnergyManager:
         the normal deactivation path instead of re-issuing an activation write
         on top of a possibly-pending one.
         """
+        if self.coordinator.hot_water_setpoint_param is None:
+            # Issue #3: unknown firmware mapping — never guess the parameter.
+            if not self._hw_param_warned:
+                self._hw_param_warned = True
+                _LOGGER.warning(
+                    "Solar boost not started: hot water setpoint parameter "
+                    "could not be determined for this controller firmware"
+                )
+            return
         _LOGGER.info(
             "Solar boost ACTIVATING — setting hot water to %.1f°C",
             self.solar_boost_temp,
@@ -427,10 +438,16 @@ class SmartEnergyManager:
     async def _set_hot_water_temp(self, temp: float) -> None:
         """Write hot water setpoint to the controller."""
         raw = int(temp * 10)
-        try:
-            await self.coordinator.async_write_parameter(
-                PARAM_HOT_WATER_SETPOINT, raw
+        setpoint_param = self.coordinator.hot_water_setpoint_param
+        if setpoint_param is None:
+            _LOGGER.warning(
+                "Not writing hot water setpoint %.1f°C: parameter could not be "
+                "determined for this controller firmware",
+                temp,
             )
+            return
+        try:
+            await self.coordinator.async_write_parameter(setpoint_param, raw)
         except Exception:
             _LOGGER.exception("Failed to write hot water setpoint %.1f°C", temp)
 

@@ -272,6 +272,17 @@ Alle Wärmepumpen mit Luxtronik‑2.0‑Steuerung, unter anderem Modelle von:
 
 Wenn dein Gerät älter als Luxtronik 2.1 ist und keinen Firmware‑Upgrade‑Pfad hat, ist diese Integration für dich.
 
+### Warmwasser-Sollwert und Firmware
+
+Je nach Firmware der Steuerung steht der Warmwasser-Sollwert in Parameter 2
+(`ID_Einst_BWS_akt`, z. B. ältere Alpha-Innotec-Firmware) oder in Parameter 105
+(`ID_Soll_BWS_akt`, z. B. Novelan V3.92.x). Ab v1.2.10 erkennt die Integration das
+automatisch: Sie vergleicht beide mit dem Sollwert, den die Steuerung als aktiv meldet
+(Calculation 18). Die Entität *Warmwasser-Solltemperatur*, Solar Boost und Badebooster
+nutzen alle den erkannten Parameter. Lassen die Werte der Steuerung keine eindeutige
+Entscheidung zu, **schreibt die Integration den Sollwert nicht** und meldet eine Warnung
+im Log. Dann bitte ein Issue mit [Diagnosedatei](#diagnosedaten-bitte-an-issues-anhängen) öffnen.
+
 ## Migration von v1.1
 
 Falls du zuvor die alte `luxtronik2_modbus_proxy`‑HACS‑Integration (v1.1) verwendet hast, siehe **[MIGRATION.md](MIGRATION.md)** für die schrittweise Anleitung. Deine sichtbaren Entity‑IDs bleiben beim Upgrade stabil, weil sie vom Gerätenamen‑Slug abgeleitet werden, nicht vom Integrations‑Domain.
@@ -298,7 +309,8 @@ Die JSON-Datei enthält:
 **Automatisch geschwärzt:** der eingetragene Host, die Netzwerkeinstellungen der
 Steuerung (IP-Adresse, Subnetzmaske, Broadcast, Gateway, Server-Adresse der
 Fernwartung), Webserver- und Timer-Passwort sowie die Seriennummer — als Rohwert
-und als Entitäts-Zustand. Bitte **v1.2.9 oder neuer** verwenden: v1.2.8 hat diese
+und als Entitäts-Zustand. Felder, die die Bibliothek nicht benennen kann, werden
+ebenfalls geschwärzt, wenn ihr Wert wie eine private IP-Adresse aussieht. Bitte **v1.2.9 oder neuer** verwenden: v1.2.8 hat diese
 Felder noch nicht geschwärzt. Die Datei entsteht nur auf deinen Klick und wird nur geteilt,
 wenn du sie selbst an dein GitHub-Issue anhängst.
 

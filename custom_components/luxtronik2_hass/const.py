@@ -30,7 +30,8 @@ BACKUP_DIR = "luxtronik2_backups"
 # ---------------------------------------------------------------------------
 
 # Luxtronik parameter indices
-PARAM_HOT_WATER_SETPOINT = 2       # ID_Einst_BWS_akt (the *setting*, not computed)
+PARAM_HOT_WATER_SETPOINT = 2       # ID_Einst_BWS_akt — legacy default only; the real
+                                    # parameter is firmware-dependent: coordinator.hot_water_setpoint_param (issue #3)
 PARAM_HEATING_MODE = 3              # ID_Ba_Hz_akt
 PARAM_HOT_WATER_MODE = 4            # ID_Ba_Bw_akt
 PARAM_HOT_WATER_MAX = 973           # ID_Einst_BW_max (read-only, max allowed WW temp)

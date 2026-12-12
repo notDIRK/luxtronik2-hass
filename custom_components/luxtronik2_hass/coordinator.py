@@ -38,6 +38,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
 
+from .hot_water import resolve_setpoint_param
 from .const import (
     COORDINATOR_TIMEOUT,
     DEFAULT_POLL_INTERVAL,
@@ -130,6 +131,11 @@ class LuxtronikCoordinator(DataUpdateCoordinator[dict]):
         # Firmware string (e.g. "V3.89.1") from calc 81. Not part of ``data``:
         # it is a string, and calcs 81-90 are not integer values.
         self.firmware: str | None = None
+        # Issue #3: parameter that holds the hot water setpoint on this
+        # firmware (2 or 105), resolved after every poll via calc 18.
+        # None = not determinable yet -> callers must not write.
+        self.hot_water_setpoint_param: int | None = None
+        self._hw_unresolved_warned = False
 
         super().__init__(
             hass,
@@ -174,7 +180,30 @@ class LuxtronikCoordinator(DataUpdateCoordinator[dict]):
                     f"Error communicating with Luxtronik at {self._host}: {err}"
                 ) from err
         self.last_successful_update = dt_util.utcnow()
+        self._update_hot_water_setpoint_param(data)
         return data
+
+    def _update_hot_water_setpoint_param(self, data: dict) -> None:
+        """Resolve which parameter holds the hot water setpoint (issue #3)."""
+        resolved = resolve_setpoint_param(
+            data.get("parameters", {}),
+            data.get("calculations", {}),
+            self.hot_water_setpoint_param,
+        )
+        if resolved != self.hot_water_setpoint_param:
+            _LOGGER.info(
+                "Hot water setpoint parameter: %s (was %s)",
+                resolved,
+                self.hot_water_setpoint_param,
+            )
+        if resolved is None and not self._hw_unresolved_warned:
+            self._hw_unresolved_warned = True
+            _LOGGER.warning(
+                "Hot water setpoint parameter could not be determined "
+                "(neither parameter 2 nor 105 matches calculation 18); "
+                "hot water setpoint writes are disabled"
+            )
+        self.hot_water_setpoint_param = resolved
 
     def _sync_read(self) -> dict:
         """Read all parameters and calculations from the Luxtronik controller.

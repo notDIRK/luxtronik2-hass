@@ -55,6 +55,32 @@ def sensitive_indices(
     return out
 
 
+def _is_private_ipv4(raw: Any) -> bool:
+    """True if a raw int (signed or unsigned 32 bit) encodes a private IPv4."""
+    if not isinstance(raw, int) or isinstance(raw, bool):
+        return False
+    if raw < -(2**31) or raw >= 2**32:
+        return False
+    u = raw & 0xFFFFFFFF
+    a, b = u >> 24, (u >> 16) & 0xFF
+    return a == 10 or (a == 192 and b == 168) or (a == 172 and 16 <= b <= 31)
+
+
+def ip_like_unknown(values: Mapping[int, Any], names: Mapping[int, str]) -> set[int]:
+    """Unnamed indices whose value looks like a private IPv4 address.
+
+    Newer firmware has fields the library cannot name (issue #3: unnamed
+    parameter 1127 held 192.168.69.1). Their meaning is unknown, so an
+    IP-looking value is redacted rather than published.
+    """
+    return {
+        idx
+        for idx, raw in values.items()
+        if (idx not in names or str(names[idx]).startswith("Unknown"))
+        and _is_private_ipv4(raw)
+    }
+
+
 # Calculations 81..90 hold the firmware version as one ASCII char per index.
 _FIRMWARE_RANGE = range(81, 91)
 
@@ -152,6 +178,7 @@ def build_diagnostics(
     parameter_names: Mapping[int, str],
     last_update_success: bool | None,
     last_successful_update: str | None,
+    hot_water_setpoint_param: int | None = None,
     entities: list[dict[str, Any]] | None = None,
     firmware: str | None = None,
 ) -> dict[str, Any]:
@@ -160,7 +187,9 @@ def build_diagnostics(
     calcs = dict(data.get("calculations") or {})
     params = dict(data.get("parameters") or {})
     redact_calcs = sensitive_indices(calculation_names, SENSITIVE_CALCULATIONS)
+    redact_calcs |= ip_like_unknown(calcs, calculation_names)
     redact_params = sensitive_indices(parameter_names, SENSITIVE_PARAMETERS)
+    redact_params |= ip_like_unknown(params, parameter_names)
 
     unknown_calcs = {
         str(idx): calcs[idx]
@@ -189,6 +218,7 @@ def build_diagnostics(
         "coordinator": {
             "last_update_success": last_update_success,
             "last_successful_update": last_successful_update,
+            "hot_water_setpoint_param": hot_water_setpoint_param,
         },
         # Indices the library has no name for — prime candidates for new
         # sensors (e.g. electrical power input on newer firmware).
@@ -237,15 +267,18 @@ async def async_get_config_entry_diagnostics(
         _library_names
     )
     integration = await async_get_integration(hass, DOMAIN)
+    data = coordinator.data or {}
     redact = {
-        "calculations": sensitive_indices(calc_names, SENSITIVE_CALCULATIONS),
-        "parameters": sensitive_indices(param_names, SENSITIVE_PARAMETERS),
+        "calculations": sensitive_indices(calc_names, SENSITIVE_CALCULATIONS)
+        | ip_like_unknown(data.get("calculations") or {}, calc_names),
+        "parameters": sensitive_indices(param_names, SENSITIVE_PARAMETERS)
+        | ip_like_unknown(data.get("parameters") or {}, param_names),
     }
     entities = build_entity_rows(
         _collect_entities(hass, entry),
         coordinator.data,
         entry.entry_id,
-        _key_map(),
+        _key_map(getattr(coordinator, "hot_water_setpoint_param", None)),
         redact,
     )
     last_ok = getattr(coordinator, "last_successful_update", None)
@@ -262,17 +295,21 @@ async def async_get_config_entry_diagnostics(
         last_successful_update=last_ok.isoformat() if last_ok else None,
         entities=entities,
         firmware=getattr(coordinator, "firmware", None),
+        hot_water_setpoint_param=getattr(coordinator, "hot_water_setpoint_param", None),
     )
 
 
-def _key_map() -> dict[str, tuple[str, int]]:
+def _key_map(hot_water_param: int | None = None) -> dict[str, tuple[str, int]]:
     """unique_id suffix -> (data_source, lux_index) for number/select entities."""
     from .number import NUMBER_DESCRIPTIONS
     from .select import SELECT_DESCRIPTIONS
 
     out: dict[str, tuple[str, int]] = {}
     for desc in NUMBER_DESCRIPTIONS:
-        out[f"number_{desc.key}"] = ("parameters", desc.lux_index)
+        idx = desc.lux_index
+        if getattr(desc, "firmware_dependent_hot_water", False) and hot_water_param:
+            idx = hot_water_param
+        out[f"number_{desc.key}"] = ("parameters", idx)
     for desc in SELECT_DESCRIPTIONS:
         out[f"select_{desc.key}"] = ("parameters", desc.lux_index)
     return out
