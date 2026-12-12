@@ -80,13 +80,14 @@ This path is **not yet available**. Track progress in the repository milestones.
 
 ## Features (Path 1 — HACS Integration)
 
-- **Read-only sensors**: flow/return temperatures, outside temperature, hot water temperature, operating hours, heat quantity meters (heating, hot water, total kWh), power consumption, error states, SG-Ready status
+- **Read-only sensors**: flow/return temperatures, outside temperature, hot water temperature, operating hours, heat quantity meters (heating, hot water, total kWh), heat output (thermal power), error states, SG-Ready status
 - **Control entities**: heating mode, hot water mode, SG-Ready mode, temperature setpoints
 - **[Bath Boost (Badebooster)](#bath-boost-badebooster)**: on-demand hot water heating with progress tracking — [details below](#bath-boost-badebooster)
 - **[Smart Energy](#smart-energy)**: Solar Boost + Night Heating Pause — [details below](#smart-energy)
 - **Write rate limiting** to protect the controller from command floods
 - **Single-connection safe**: respects the Luxtronik 2.0 one-TCP-connection constraint via connect-per-call + asyncio lock
 - **English + German translations** built in
+- **[Diagnostics download](#diagnostics-file-please-attach-to-issues)**: one-click JSON dump of all raw controller values for bug reports and new sensor requests
 - **Stable entity IDs**: entities use the device-name prefix `luxtronik_2_0_*` — they do not change if you rename the integration
 
 ### Dashboard Preview
@@ -288,10 +289,18 @@ If you previously used the old `luxtronik2_modbus_proxy` HACS integration (v1.1)
 Since v1.2.8 the integration supports Home Assistant's built-in diagnostics:
 **Settings → Devices & Services → Luxtronik 2.0 → ⋮ → Download diagnostics.**
 
-The JSON file contains every raw parameter and calculation value from the last
-poll — including indices the `luxtronik` library has no name for (listed under
-`unknown_calculations`) — plus the controller firmware version. The controller's
-IP address is redacted. Attach the file to your GitHub issue.
+The JSON file contains:
+
+- every raw parameter and calculation value from the last poll — including indices
+  the `luxtronik` library has no name for (listed under `unknown_calculations`)
+- every entity of the integration with its displayed state **and** the raw
+  controller value (`source`, `lux_index`, `raw`) behind it — so "this card shows
+  the wrong value" can be traced to the exact controller field
+- controller firmware version and the status of the last poll
+
+The controller's IP address is redacted; the integration stores no passwords.
+The file is only created on your request and only shared if you attach it
+yourself to your GitHub issue.
 
 For missing sensors (e.g. electrical power input): download the file **while the
 compressor is running** and note the value shown on the controller display at

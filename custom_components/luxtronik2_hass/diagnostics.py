@@ -57,6 +57,49 @@ def _table(
     }
 
 
+def resolve_source(
+    unique_id: str | None,
+    entry_id: str,
+    key_map: Mapping[str, tuple[str, int]],
+) -> tuple[str | None, int | None]:
+    """Map an entity unique_id to its (data_source, lux_index).
+
+    Sensors use ``{entry}_{calculations|parameters}_{index}``; number/select
+    entities use ``{entry}_{platform}_{key}`` and are looked up in ``key_map``.
+    Virtual entities (bath boost, backup, ...) return ``(None, None)``.
+    """
+    if not unique_id or not unique_id.startswith(f"{entry_id}_"):
+        return None, None
+    rest = unique_id[len(entry_id) + 1 :]
+    for source in ("calculations", "parameters"):
+        prefix = f"{source}_"
+        if rest.startswith(prefix) and rest[len(prefix) :].isdigit():
+            return source, int(rest[len(prefix) :])
+    if rest in key_map:
+        source, idx = key_map[rest]
+        if idx is not None and idx >= 0:
+            return source, idx
+    return None, None
+
+
+def build_entity_rows(
+    entities: list[Mapping[str, Any]],
+    data: Mapping[str, Mapping[int, int]] | None,
+    entry_id: str,
+    key_map: Mapping[str, tuple[str, int]],
+) -> list[dict[str, Any]]:
+    """Attach data source, index and raw controller value to each entity."""
+    data = data or {}
+    rows = []
+    for ent in entities:
+        source, idx = resolve_source(ent.get("unique_id"), entry_id, key_map)
+        raw = (data.get(source) or {}).get(idx) if source else None
+        row = {k: v for k, v in ent.items() if k != "unique_id"}
+        row.update({"source": source, "lux_index": idx, "raw": raw})
+        rows.append(row)
+    return sorted(rows, key=lambda r: r.get("entity_id") or "")
+
+
 def build_diagnostics(
     *,
     data: Mapping[str, Mapping[int, int]] | None,
@@ -68,6 +111,7 @@ def build_diagnostics(
     parameter_names: Mapping[int, str],
     last_update_success: bool | None,
     last_successful_update: str | None,
+    entities: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Assemble the diagnostics payload from raw coordinator data."""
     data = data or {}
@@ -77,8 +121,11 @@ def build_diagnostics(
     unknown_calcs = {
         str(idx): calcs[idx]
         for idx in sorted(calcs)
-        if idx not in calculation_names
-        or str(calculation_names[idx]).startswith("Unknown")
+        if idx not in _FIRMWARE_RANGE  # firmware chars, decoded above
+        and (
+            idx not in calculation_names
+            or str(calculation_names[idx]).startswith("Unknown")
+        )
     }
 
     return {
@@ -101,6 +148,9 @@ def build_diagnostics(
         # Indices the library has no name for — prime candidates for new
         # sensors (e.g. electrical power input on newer firmware).
         "unknown_calculations": unknown_calcs,
+        # What Home Assistant shows per entity, next to the raw controller
+        # value behind it — answers "which value does this card display?".
+        "entities": entities or [],
         "calculations": _table(calcs, calculation_names),
         "parameters": _table(params, parameter_names),
     }
@@ -142,6 +192,9 @@ async def async_get_config_entry_diagnostics(
         _library_names
     )
     integration = await async_get_integration(hass, DOMAIN)
+    entities = build_entity_rows(
+        _collect_entities(hass, entry), coordinator.data, entry.entry_id, _key_map()
+    )
     last_ok = getattr(coordinator, "last_successful_update", None)
 
     return build_diagnostics(
@@ -154,4 +207,40 @@ async def async_get_config_entry_diagnostics(
         parameter_names=param_names,
         last_update_success=coordinator.last_update_success,
         last_successful_update=last_ok.isoformat() if last_ok else None,
+        entities=entities,
     )
+
+
+def _key_map() -> dict[str, tuple[str, int]]:
+    """unique_id suffix -> (data_source, lux_index) for number/select entities."""
+    from .number import NUMBER_DESCRIPTIONS
+    from .select import SELECT_DESCRIPTIONS
+
+    out: dict[str, tuple[str, int]] = {}
+    for desc in NUMBER_DESCRIPTIONS:
+        out[f"number_{desc.key}"] = ("parameters", desc.lux_index)
+    for desc in SELECT_DESCRIPTIONS:
+        out[f"select_{desc.key}"] = ("parameters", desc.lux_index)
+    return out
+
+
+def _collect_entities(hass: HomeAssistant, entry: ConfigEntry) -> list[dict[str, Any]]:
+    """Registry entries of this config entry with their current HA state."""
+    from homeassistant.helpers import entity_registry as er
+
+    registry = er.async_get(hass)
+    rows = []
+    for reg in er.async_entries_for_config_entry(registry, entry.entry_id):
+        state = hass.states.get(reg.entity_id)
+        rows.append(
+            {
+                "entity_id": reg.entity_id,
+                "unique_id": reg.unique_id,
+                "name": reg.name or reg.original_name,
+                "translation_key": reg.translation_key,
+                "disabled": reg.disabled_by is not None,
+                "state": state.state if state else None,
+                "unit": state.attributes.get("unit_of_measurement") if state else None,
+            }
+        )
+    return rows

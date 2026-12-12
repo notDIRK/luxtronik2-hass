@@ -96,3 +96,55 @@ def test_library_names_against_real_library():
     calcs, params, _ = diag._library_names()
     assert calcs[17] == "ID_WEB_Temperatur_TBW"
     assert params[2] == "ID_Einst_BWS_akt"
+
+
+_KEY_MAP = {"number_hot_water_setpoint": ("parameters", 2),
+            "select_sg_ready": ("parameters", -1)}
+
+
+@pytest.mark.parametrize(
+    ("uid", "expected"),
+    [
+        ("E1_calculations_17", ("calculations", 17)),
+        ("E1_parameters_2", ("parameters", 2)),
+        ("E1_number_hot_water_setpoint", ("parameters", 2)),
+        ("E1_select_sg_ready", (None, None)),  # virtual, lux_index -1
+        ("E1_bath_boost", (None, None)),
+        ("OTHER_calculations_17", (None, None)),
+        (None, (None, None)),
+    ],
+)
+def test_resolve_source(uid, expected):
+    assert diag.resolve_source(uid, "E1", _KEY_MAP) == expected
+
+
+def test_entity_rows_show_raw_value_behind_card():
+    """Issue #3: a card shows 75 °C — the dump must reveal which raw value it is."""
+    data = {"calculations": {17: 481}, "parameters": {2: 750}}
+    rows = diag.build_entity_rows(
+        [
+            {"entity_id": "number.lux_ww_soll", "unique_id": "E1_number_hot_water_setpoint",
+             "state": "75.0", "unit": "°C"},
+            {"entity_id": "sensor.lux_ww_ist", "unique_id": "E1_calculations_17",
+             "state": "48.1", "unit": "°C"},
+            {"entity_id": "button.bath", "unique_id": "E1_bath_boost", "state": "unknown"},
+        ],
+        data, "E1", _KEY_MAP,
+    )
+    by_id = {r["entity_id"]: r for r in rows}
+    assert by_id["number.lux_ww_soll"] == {
+        "entity_id": "number.lux_ww_soll", "state": "75.0", "unit": "°C",
+        "source": "parameters", "lux_index": 2, "raw": 750,
+    }
+    assert by_id["sensor.lux_ww_ist"]["raw"] == 481
+    assert by_id["button.bath"]["source"] is None
+    assert [r["entity_id"] for r in rows] == sorted(by_id)
+    out = _build(entities=rows)
+    assert out["entities"] == rows
+    json.dumps(out)
+
+
+def test_firmware_chars_not_listed_as_unknown():
+    out = _build(calculation_names={81: "ID_WEB_SoftStand", 82: "Unknown_Calculation_82"})
+    assert not any(81 <= int(k) <= 90 for k in out["unknown_calculations"])
+    assert "268" in out["unknown_calculations"]

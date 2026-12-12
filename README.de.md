@@ -77,13 +77,14 @@ Dieser Pfad ist **noch nicht verfügbar**. Den Fortschritt kannst du in den Repo
 
 ## Funktionen (Pfad 1 — HACS‑Integration)
 
-- **Lese‑Sensoren**: Vor‑/Rücklauftemperatur, Außentemperatur, Warmwassertemperatur, Betriebsstunden, Wärmemengenzähler (Heizung, Warmwasser, Gesamt in kWh), Stromverbrauch, Fehlerzustände, SG‑Ready‑Status
+- **Lese‑Sensoren**: Vor‑/Rücklauftemperatur, Außentemperatur, Warmwassertemperatur, Betriebsstunden, Wärmemengenzähler (Heizung, Warmwasser, Gesamt in kWh), Heizleistung (thermisch), Fehlerzustände, SG‑Ready‑Status
 - **Steuer‑Entities**: Heizmodus, Warmwassermodus, SG‑Ready‑Modus, Temperatur‑Sollwerte
 - **[Badebooster (Bath Boost)](#badebooster-bath-boost)**: Warmwasser auf Knopfdruck mit Fortschrittsanzeige — [Details unten](#badebooster-bath-boost)
 - **[Smart Energy](#smart-energy)**: Solar Boost + Nacht-Heizungspause — [Details unten](#smart-energy)
 - **Schreibratenbegrenzung** zum Schutz der Steuerung vor Befehlsfluten
 - **Single‑Connection‑sicher**: respektiert die One‑TCP‑Connection‑Beschränkung von Luxtronik 2.0 über Connect‑per‑Call + asyncio‑Lock
 - **Englische und deutsche Übersetzungen** eingebaut
+- **[Diagnosedaten-Download](#diagnosedaten-bitte-an-issues-anhängen)**: JSON-Abzug aller Rohwerte der Steuerung per Klick — für Fehlermeldungen und Wünsche nach neuen Sensoren
 - **Stabile Entity‑IDs**: Entities verwenden das Gerätenamen‑Präfix `luxtronik_2_0_*` — sie ändern sich nicht, wenn die Integration umbenannt wird
 
 ### Dashboard-Vorschau
@@ -279,6 +280,28 @@ Falls du zuvor die alte `luxtronik2_modbus_proxy`‑HACS‑Integration (v1.1) ve
 
 - Probleme: [GitHub Issues](https://github.com/notDIRK/luxtronik2-hass/issues)
 - Diskussionen: [GitHub Discussions](https://github.com/notDIRK/luxtronik2-hass/discussions)
+
+### Diagnosedaten (bitte an Issues anhängen)
+
+Ab v1.2.8 unterstützt die Integration die eingebaute Diagnose-Funktion von Home Assistant:
+**Einstellungen → Geräte & Dienste → Luxtronik 2.0 → ⋮ → Diagnosedaten herunterladen.**
+
+Die JSON-Datei enthält:
+
+- alle Rohwerte (Parameter und Calculations) der letzten Abfrage — auch Indizes,
+  die die `luxtronik`-Bibliothek nicht benennt (Abschnitt `unknown_calculations`)
+- jede Entität der Integration mit angezeigtem Zustand **und** dem Rohwert der
+  Steuerung dahinter (`source`, `lux_index`, `raw`) — so lässt sich „die Kachel
+  zeigt einen falschen Wert" bis zum genauen Feld der Steuerung zurückverfolgen
+- Firmware-Version der Steuerung und Status der letzten Abfrage
+
+Die IP-Adresse der Steuerung wird unkenntlich gemacht; Passwörter speichert die
+Integration nicht. Die Datei entsteht nur auf deinen Klick und wird nur geteilt,
+wenn du sie selbst an dein GitHub-Issue anhängst.
+
+Bei fehlenden Sensoren (z. B. elektrische Leistungsaufnahme): Datei **bei laufendem
+Verdichter** herunterladen und den Wert notieren, den das Display der Steuerung in
+dem Moment anzeigt — so lässt sich der Rohwert eindeutig zuordnen.
 
 ## Unterstütze das Projekt ⭐
 
