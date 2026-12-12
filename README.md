@@ -283,6 +283,20 @@ If you previously used the old `luxtronik2_modbus_proxy` HACS integration (v1.1)
 - Issues: [GitHub Issues](https://github.com/notDIRK/luxtronik2-hass/issues)
 - Discussions: [GitHub Discussions](https://github.com/notDIRK/luxtronik2-hass/discussions)
 
+### Diagnostics file (please attach to issues)
+
+Since v1.2.8 the integration supports Home Assistant's built-in diagnostics:
+**Settings → Devices & Services → Luxtronik 2.0 → ⋮ → Download diagnostics.**
+
+The JSON file contains every raw parameter and calculation value from the last
+poll — including indices the `luxtronik` library has no name for (listed under
+`unknown_calculations`) — plus the controller firmware version. The controller's
+IP address is redacted. Attach the file to your GitHub issue.
+
+For missing sensors (e.g. electrical power input): download the file **while the
+compressor is running** and note the value shown on the controller display at
+that moment, so the raw value can be matched.
+
 ## Show your support ⭐
 
 If you find this integration useful, please **[star the repository](https://github.com/notDIRK/luxtronik2-hass)** — it's the clearest signal that people rely on it and helps justify ongoing maintenance. You can also enable Home Assistant's built-in, opt-in, fully anonymous [Analytics](https://www.home-assistant.io/integrations/analytics/) (**Settings → System → General**) to support the wider Home Assistant project.
